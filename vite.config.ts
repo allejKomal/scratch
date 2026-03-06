@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import path from "path";
 
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
@@ -8,6 +9,11 @@ const host = process.env.TAURI_DEV_HOST;
 // https://vite.dev/config/
 export default defineConfig(async () => ({
   plugins: [react(), tailwindcss()],
+  resolve: {
+    alias: {
+      "@": path.resolve(__dirname, "./src"),
+    },
+  },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
@@ -46,7 +52,7 @@ export default defineConfig(async () => ({
         // Manual chunk splitting for better caching
         manualChunks: {
           // TipTap and related editor libraries
-          "tiptap": [
+          tiptap: [
             "@tiptap/react",
             "@tiptap/starter-kit",
             "@tiptap/markdown",
@@ -62,11 +68,11 @@ export default defineConfig(async () => ({
             "@tiptap/extension-code-block-lowlight",
           ],
           // Syntax highlighting
-          "highlight": ["lowlight", "highlight.js"],
+          highlight: ["lowlight", "highlight.js"],
           // React core
           "react-vendor": ["react", "react-dom"],
           // Tauri APIs
-          "tauri": [
+          tauri: [
             "@tauri-apps/api",
             "@tauri-apps/plugin-dialog",
             "@tauri-apps/plugin-opener",

@@ -9,13 +9,14 @@ import {
   type ReactNode,
 } from "react";
 import { listen } from "@tauri-apps/api/event";
-import type { Note, NoteMetadata } from "../types/note";
+import type { Note, NoteMetadata, FolderMetaData } from "../types/note";
 import * as notesService from "../services/notes";
 import type { SearchResult } from "../services/notes";
 
 // Separate contexts to prevent unnecessary re-renders
 // Data context: changes frequently, only subscribed by components that need the data
 interface NotesDataContextValue {
+  folders: FolderMetaData[];
   notes: NoteMetadata[];
   selectedNoteId: string | null;
   currentNote: Note | null;
@@ -27,12 +28,17 @@ interface NotesDataContextValue {
   isSearching: boolean;
   hasExternalChanges: boolean;
   reloadVersion: number;
+  expandedFolders: Record<string, boolean>;
 }
 
 // Actions context: stable references, rarely causes re-renders
 interface NotesActionsContextValue {
   selectNote: (id: string) => Promise<void>;
   createNote: () => Promise<void>;
+  createNoteInFolder: (folderId: string) => Promise<void>;
+  createFolder: (path: string) => Promise<void>;
+  deleteFolder: (path: string) => Promise<void>;
+  renameFolder: (oldPath: string, newPath: string) => Promise<void>;
   saveNote: (content: string, noteId?: string) => Promise<void>;
   deleteNote: (id: string) => Promise<void>;
   duplicateNote: (id: string) => Promise<void>;
@@ -43,12 +49,15 @@ interface NotesActionsContextValue {
   clearSearch: () => void;
   pinNote: (id: string) => Promise<void>;
   unpinNote: (id: string) => Promise<void>;
+  toggleFolder: (id: string) => void;
+  toggleAllFolders: () => void;
 }
 
 const NotesDataContext = createContext<NotesDataContextValue | null>(null);
 const NotesActionsContext = createContext<NotesActionsContextValue | null>(null);
 
 export function NotesProvider({ children }: { children: ReactNode }) {
+  const [folders, setFolders] = useState<FolderMetaData[]>([]);
   const [notes, setNotes] = useState<NoteMetadata[]>([]);
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [currentNote, setCurrentNote] = useState<Note | null>(null);
@@ -61,6 +70,7 @@ export function NotesProvider({ children }: { children: ReactNode }) {
   const [hasExternalChanges, setHasExternalChanges] = useState(false);
   // Increments when user manually refreshes, so Editor knows to reload content
   const [reloadVersion, setReloadVersion] = useState(0);
+  const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
 
   // Track recently saved note IDs to ignore file-change events from our own saves
   const recentlySavedRef = useRef<Set<string>>(new Set());
@@ -78,8 +88,24 @@ export function NotesProvider({ children }: { children: ReactNode }) {
   const refreshNotes = useCallback(async () => {
     if (!notesFolder) return;
     try {
-      const notesList = await notesService.listNotes();
+      const [notesList, foldersList] = await Promise.all([
+        notesService.listNotes(),
+        notesService.listFolders(),
+      ]);
       setNotes(notesList);
+      setFolders(foldersList);
+      // Initialize expansion state for new folders if not already set
+      setExpandedFolders(prev => {
+        const next = { ...prev };
+        let changed = false;
+        foldersList.forEach(f => {
+          if (next[f.id] === undefined) {
+            next[f.id] = true;
+            changed = true;
+          }
+        });
+        return changed ? next : prev;
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load notes");
     }
@@ -120,6 +146,22 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const toggleFolder = useCallback((id: string) => {
+    setExpandedFolders(prev => ({
+      ...prev,
+      [id]: !prev[id]
+    }));
+  }, []);
+
+  const toggleAllFolders = useCallback(() => {
+    setExpandedFolders(prev => {
+      const anyCollapsed = folders.some(f => !prev[f.id]);
+      const next: Record<string, boolean> = {};
+      folders.forEach(f => next[f.id] = anyCollapsed);
+      return next;
+    });
+  }, [folders]);
+
   const createNote = useCallback(async () => {
     try {
       const note = await notesService.createNote();
@@ -138,6 +180,59 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       setError(err instanceof Error ? err.message : "Failed to create note");
     }
   }, [refreshNotes]);
+
+  const createNoteInFolder = useCallback(
+    async (folderId: string) => {
+      try {
+        const newNote = await notesService.createNoteInFolder(folderId);
+        recentlySavedRef.current.add(newNote.id);
+        setCurrentNote(newNote);
+        setSelectedNoteId(newNote.id);
+        await refreshNotes();
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Failed to create note in folder"
+        );
+      }
+    },
+    [refreshNotes]
+  );
+
+  const createFolder = useCallback(
+    async (path: string) => {
+      try {
+        await notesService.createFolder(path);
+        await refreshNotes();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to create folder");
+      }
+    },
+    [refreshNotes]
+  );
+
+  const deleteFolder = useCallback(
+    async (path: string) => {
+      try {
+        await notesService.deleteFolder(path);
+        await refreshNotes();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to delete folder");
+      }
+    },
+    [refreshNotes]
+  );
+
+  const renameFolder = useCallback(
+    async (oldPath: string, newPath: string) => {
+      try {
+        await notesService.renameFolder(oldPath, newPath);
+        await refreshNotes();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Failed to rename folder");
+      }
+    },
+    [refreshNotes]
+  );
 
   const saveNote = useCallback(
     async (content: string, noteId?: string) => {
@@ -380,8 +475,12 @@ export function NotesProvider({ children }: { children: ReactNode }) {
         const folder = await notesService.getNotesFolder();
         setNotesFolderState(folder);
         if (folder) {
-          const notesList = await notesService.listNotes();
+          const [notesList, foldersList] = await Promise.all([
+            notesService.listNotes(),
+            notesService.listFolders(),
+          ]);
           setNotes(notesList);
+          setFolders(foldersList);
           // Start file watcher
           await notesService.startFileWatcher();
         }
@@ -459,6 +558,7 @@ export function NotesProvider({ children }: { children: ReactNode }) {
   // Memoize data context value to prevent unnecessary re-renders
   const dataValue = useMemo<NotesDataContextValue>(
     () => ({
+      folders,
       notes,
       selectedNoteId,
       currentNote,
@@ -470,6 +570,7 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       isSearching,
       hasExternalChanges,
       reloadVersion,
+      expandedFolders,
     }),
     [
       notes,
@@ -483,6 +584,7 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       isSearching,
       hasExternalChanges,
       reloadVersion,
+      expandedFolders,
     ]
   );
 
@@ -491,6 +593,10 @@ export function NotesProvider({ children }: { children: ReactNode }) {
     () => ({
       selectNote,
       createNote,
+      createNoteInFolder,
+      createFolder,
+      deleteFolder,
+      renameFolder,
       saveNote,
       deleteNote,
       duplicateNote,
@@ -501,10 +607,16 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       clearSearch,
       pinNote,
       unpinNote,
+      toggleFolder,
+      toggleAllFolders,
     }),
     [
       selectNote,
       createNote,
+      createNoteInFolder,
+      createFolder,
+      deleteFolder,
+      renameFolder,
       saveNote,
       deleteNote,
       duplicateNote,
@@ -515,6 +627,8 @@ export function NotesProvider({ children }: { children: ReactNode }) {
       clearSearch,
       pinNote,
       unpinNote,
+      toggleFolder,
+      toggleAllFolders,
     ]
   );
 

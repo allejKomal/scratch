@@ -1,10 +1,10 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { toast } from "sonner";
-import { NotesProvider, useNotes } from "./context/NotesContext";
-import { ThemeProvider, useTheme } from "./context/ThemeContext";
-import { GitProvider } from "./context/GitContext";
-import { TooltipProvider, Toaster } from "./components/ui";
-import { Sidebar } from "./components/layout/Sidebar";
+import { useNotes } from "./context/NotesContext";
+import { useTheme } from "./context/ThemeContext";
+import { AppProviders } from "./components/providers/AppProviders";
+import { AppSidebar } from "./components/layout/app-side-bar";
+import { SidebarProvider, SidebarInset } from "./components/shadcn-ui/sidebar";
 import { Editor } from "./components/editor/Editor";
 import type { Editor as TiptapEditor } from "@tiptap/react";
 import { FolderPicker } from "./components/layout/FolderPicker";
@@ -26,6 +26,7 @@ import {
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import * as aiService from "./services/ai";
 import type { AiProvider } from "./services/ai";
+import { TooltipProvider } from "./components/shadcn-ui/tooltip";
 
 // Detect preview mode from URL search params
 function getWindowMode(): {
@@ -184,8 +185,12 @@ function AppContent() {
       if ((e.metaKey || e.ctrlKey) && (e.key === "=" || e.key === "+")) {
         e.preventDefault();
         setInterfaceZoom((prev) => prev + 0.05);
-        const newZoom = Math.round(Math.min(interfaceZoomRef.current + 0.05, 1.5) * 20) / 20;
-        toast(`Zoom ${Math.round(newZoom * 100)}%`, { id: "zoom", duration: 1500 });
+        const newZoom =
+          Math.round(Math.min(interfaceZoomRef.current + 0.05, 1.5) * 20) / 20;
+        toast(`Zoom ${Math.round(newZoom * 100)}%`, {
+          id: "zoom",
+          duration: 1500,
+        });
         return;
       }
 
@@ -193,8 +198,12 @@ function AppContent() {
       if ((e.metaKey || e.ctrlKey) && (e.key === "-" || e.key === "_")) {
         e.preventDefault();
         setInterfaceZoom((prev) => prev - 0.05);
-        const newZoom = Math.round(Math.max(interfaceZoomRef.current - 0.05, 0.7) * 20) / 20;
-        toast(`Zoom ${Math.round(newZoom * 100)}%`, { id: "zoom", duration: 1500 });
+        const newZoom =
+          Math.round(Math.max(interfaceZoomRef.current - 0.05, 0.7) * 20) / 20;
+        toast(`Zoom ${Math.round(newZoom * 100)}%`, {
+          id: "zoom",
+          duration: 1500,
+        });
         return;
       }
 
@@ -383,21 +392,22 @@ function AppContent() {
         {view === "settings" ? (
           <SettingsPage onBack={closeSettings} />
         ) : (
-          <>
-            <div
-              className={`transition-all duration-500 ease-out overflow-hidden ${!sidebarVisible || focusMode ? "opacity-0 -translate-x-4 w-0 pointer-events-none" : "opacity-100 translate-x-0 w-64"}`}
-            >
-              <Sidebar onOpenSettings={toggleSettings} />
-            </div>
-            <Editor
-              onToggleSidebar={toggleSidebar}
-              sidebarVisible={sidebarVisible && !focusMode}
-              focusMode={focusMode}
-              onEditorReady={(editor) => {
-                editorRef.current = editor;
-              }}
-            />
-          </>
+          <SidebarProvider
+            open={sidebarVisible && !focusMode}
+            onOpenChange={setSidebarVisible}
+          >
+            <AppSidebar onOpenSettings={toggleSettings} />
+            <SidebarInset className="bg-bg">
+              <Editor
+                onToggleSidebar={toggleSidebar}
+                sidebarVisible={sidebarVisible && !focusMode}
+                focusMode={focusMode}
+                onEditorReady={(editor) => {
+                  editorRef.current = editor;
+                }}
+              />
+            </SidebarInset>
+          </SidebarProvider>
         )}
       </div>
 
@@ -566,27 +576,19 @@ function App() {
   // Preview mode: lightweight editor without sidebar, search, git
   if (isPreview && previewFile) {
     return (
-      <ThemeProvider>
-        <Toaster />
-        <TooltipProvider>
-          <PreviewApp filePath={decodeURIComponent(previewFile)} />
-        </TooltipProvider>
-      </ThemeProvider>
+      <AppProviders>
+        <PreviewApp filePath={decodeURIComponent(previewFile)} />
+      </AppProviders>
     );
   }
 
   // Folder mode: full app with sidebar, search, git, etc.
   return (
-    <ThemeProvider>
-      <Toaster />
+    <AppProviders>
       <TooltipProvider>
-        <NotesProvider>
-          <GitProvider>
-            <AppContent />
-          </GitProvider>
-        </NotesProvider>
+        <AppContent />
       </TooltipProvider>
-    </ThemeProvider>
+    </AppProviders>
   );
 }
 

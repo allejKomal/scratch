@@ -1,3 +1,11 @@
+export interface FolderMetaData {
+  id: string;
+  title: string;
+  count: number;
+  modified: number;
+  notes: NoteMetadata[];
+}
+
 export interface NoteMetadata {
   id: string;
   title: string;

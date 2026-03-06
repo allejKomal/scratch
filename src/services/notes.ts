@@ -1,5 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Note, NoteMetadata, Settings } from "../types/note";
+import type {
+  Note,
+  NoteMetadata,
+  FolderMetaData,
+  Settings,
+} from "../types/note";
 
 export async function getNotesFolder(): Promise<string | null> {
   return invoke("get_notes_folder");
@@ -13,11 +18,18 @@ export async function listNotes(): Promise<NoteMetadata[]> {
   return invoke("list_notes");
 }
 
+export async function listFolders(): Promise<FolderMetaData[]> {
+  return invoke("list_folders");
+}
+
 export async function readNote(id: string): Promise<Note> {
   return invoke("read_note", { id });
 }
 
-export async function saveNote(id: string | null, content: string): Promise<Note> {
+export async function saveNote(
+  id: string | null,
+  content: string,
+): Promise<Note> {
   return invoke("save_note", { id, content });
 }
 
@@ -29,12 +41,34 @@ export async function createNote(): Promise<Note> {
   return invoke("create_note");
 }
 
+export async function createNoteInFolder(folderId: string): Promise<Note> {
+  return invoke("create_note_in_folder", { folderId });
+}
+
+export async function createFolder(path: string): Promise<void> {
+  return invoke("create_folder", { path });
+}
+
+export async function deleteFolder(path: string): Promise<void> {
+  return invoke("delete_folder", { path });
+}
+
+export async function renameFolder(
+  oldPath: string,
+  newPath: string,
+): Promise<void> {
+  return invoke("rename_folder", { oldPath, newPath });
+}
+
 export async function duplicateNote(id: string): Promise<Note> {
   // Read the original note, then create a new one with the same content
   const original = await readNote(id);
   const newNote = await createNote();
   // Save with the original content (title will be extracted from content)
-  const duplicatedContent = original.content.replace(/^# (.+)$/m, (_, title) => `# ${title} (Copy)`);
+  const duplicatedContent = original.content.replace(
+    /^# (.+)$/m,
+    (_, title) => `# ${title} (Copy)`,
+  );
   return saveNote(newNote.id, duplicatedContent || original.content);
 }
 

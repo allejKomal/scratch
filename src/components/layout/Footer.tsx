@@ -1,15 +1,19 @@
 import { useCallback, memo } from "react";
 import { toast } from "sonner";
 import { useGit } from "../../context/GitContext";
-import { Button, IconButton, Tooltip } from "../ui";
+import { Button } from "@/components/shadcn-ui/button";
 import {
-  GitBranchIcon,
-  GitBranchDeletedIcon,
-  GitCommitIcon,
-  RefreshCwIcon,
-  SpinnerIcon,
-  SettingsIcon,
-} from "../icons";
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/shadcn-ui/tooltip";
+import {
+  GitBranch,
+  GitCommit,
+  RefreshCw,
+  Loader2,
+  Settings,
+} from "lucide-react";
 import { cn } from "../../lib/utils";
 import { mod, isMac } from "../../lib/platform";
 
@@ -73,21 +77,24 @@ export const Footer = memo(function Footer({ onOpenSettings }: FooterProps) {
     // Not a git repo - show init option
     if (status && !status.isRepo) {
       return (
-        <Tooltip content="Initialize Git repository">
-          <Button
-            onClick={handleEnableGit}
-            variant="ghost"
-            className="text-xs h-auto p-0 hover:bg-transparent"
-          >
-            Enable Git
-          </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              onClick={handleEnableGit}
+              variant="ghost"
+              className="text-xs h-auto p-0 hover:bg-transparent"
+            >
+              Enable Git
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="top">Initialize Git repository</TooltipContent>
         </Tooltip>
       );
     }
 
     // Show spinner only when loading and no error to display
     if (isLoading && !lastError) {
-      return <SpinnerIcon className="w-3 h-3 text-text-muted animate-spin" />;
+      return <Loader2 className="w-3 h-3 text-muted-foreground animate-spin" />;
     }
 
     const hasChanges = status ? status.changedCount > 0 : false;
@@ -96,36 +103,56 @@ export const Footer = memo(function Footer({ onOpenSettings }: FooterProps) {
       <div className="flex items-center gap-1.5">
         {/* Branch icon with name on hover */}
         {status?.currentBranch ? (
-          <Tooltip content={"Branch: " + status.currentBranch}>
-            <span className="text-text-muted flex items-center">
-              <GitBranchIcon className="w-4.5 h-4.5 stroke-[1.5]" />
-            </span>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="text-muted-foreground flex items-center">
+                <GitBranch className="w-4.5 h-4.5 stroke-[1.5]" />
+              </span>
+            </TooltipTrigger>
+            <TooltipContent side="top">
+              {"Branch: " + status.currentBranch}
+            </TooltipContent>
           </Tooltip>
         ) : status ? (
-          <Tooltip content="No branch (set up git in settings)">
-            <span className="text-text-muted flex items-center">
-              <GitBranchDeletedIcon className="w-4.5 h-4.5 stroke-[1.5] opacity-50" />
-            </span>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="text-muted-foreground flex items-center">
+                <GitBranch className="w-4.5 h-4.5 stroke-[1.5] opacity-50" />
+              </span>
+            </TooltipTrigger>
+            <TooltipContent side="top">
+              No branch (set up git in settings)
+            </TooltipContent>
           </Tooltip>
         ) : null}
 
         {/* Changes indicator */}
         {hasChanges && (
-          <Tooltip content="You have uncommitted changes">
-            <span className="text-xs text-text-muted/70">Files changed</span>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <span className="text-xs text-muted-foreground/70">
+                Files changed
+              </span>
+            </TooltipTrigger>
+            <TooltipContent side="top">
+              You have uncommitted changes
+            </TooltipContent>
           </Tooltip>
         )}
 
         {/* Error indicator */}
         {lastError && (
-          <Tooltip content={lastError}>
-            <Button
-              onClick={clearError}
-              variant="link"
-              className="text-xs h-auto p-0 text-orange-500 hover:text-orange-600 hover:no-underline"
-            >
-              An error occurred
-            </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                onClick={clearError}
+                variant="link"
+                className="text-xs h-auto p-0 text-orange-500 hover:text-orange-600 hover:no-underline"
+              >
+                An error occurred
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="top">{lastError}</TooltipContent>
           </Tooltip>
         )}
       </div>
@@ -158,51 +185,73 @@ export const Footer = memo(function Footer({ onOpenSettings }: FooterProps) {
         <div className="flex items-center gap-px">
           {/* Sync button — pulls then pushes, always visible when upstream is configured */}
           {showSyncButton && (
-            <Tooltip content={syncTooltip}>
-              <IconButton
-                onClick={handleSync}
-                disabled={isSyncing}
-                aria-label="Sync"
-              >
-                {isSyncing ? (
-                  <SpinnerIcon className="w-4.5 h-4.5 stroke-[1.5] animate-spin" />
-                ) : (
-                  <span className="relative flex items-center">
-                    <RefreshCwIcon
-                      className={cn(
-                        "w-4.5 h-4.5 stroke-[1.5]",
-                        syncCount === 0 && "opacity-50",
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  onClick={handleSync}
+                  disabled={isSyncing}
+                  aria-label="Sync"
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8"
+                >
+                  {isSyncing ? (
+                    <Loader2 className="w-4.5 h-4.5 stroke-[1.5] animate-spin" />
+                  ) : (
+                    <span className="relative flex items-center">
+                      <RefreshCw
+                        className={cn(
+                          "w-4.5 h-4.5 stroke-[1.5]",
+                          syncCount === 0 && "opacity-50",
+                        )}
+                      />
+                      {syncCount > 0 && (
+                        <span className="absolute -top-1.25 -right-1.25 min-w-3.5 h-3.5 flex items-center justify-center rounded-full bg-accent text-white text-[9px] font-bold leading-none px-0.5">
+                          {syncCount}
+                        </span>
                       )}
-                    />
-                    {syncCount > 0 && (
-                      <span className="absolute -top-1.25 -right-1.25 min-w-3.5 h-3.5 flex items-center justify-center rounded-full bg-accent text-text-inverse text-[9px] font-bold leading-none px-0.5">
-                        {syncCount}
-                      </span>
-                    )}
-                  </span>
-                )}
-              </IconButton>
+                    </span>
+                  )}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="top">{syncTooltip}</TooltipContent>
             </Tooltip>
           )}
           {showCommitButton && (
-            <IconButton
-              onClick={handleCommit}
-              disabled={isCommitting}
-              title="Quick commit"
-            >
-              {isCommitting ? (
-                <SpinnerIcon className="w-4.5 h-4.5 stroke-[1.5] animate-spin" />
-              ) : (
-                <GitCommitIcon className="w-4.5 h-4.5 stroke-[1.5]" />
-              )}
-            </IconButton>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  onClick={handleCommit}
+                  disabled={isCommitting}
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8"
+                >
+                  {isCommitting ? (
+                    <Loader2 className="w-4.5 h-4.5 stroke-[1.5] animate-spin" />
+                  ) : (
+                    <GitCommit className="w-4.5 h-4.5 stroke-[1.5]" />
+                  )}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="top">Quick commit</TooltipContent>
+            </Tooltip>
           )}
-          <IconButton
-            onClick={onOpenSettings}
-            title={`Settings (${mod}${isMac ? "" : "+"}, to toggle)`}
-          >
-            <SettingsIcon className="w-4.5 h-4.5 stroke-[1.5]" />
-          </IconButton>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                onClick={onOpenSettings}
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8"
+              >
+                <Settings className="w-4.5 h-4.5 stroke-[1.5]" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="top">
+              {`Settings (${mod}${isMac ? "" : "+"}, to toggle)`}
+            </TooltipContent>
+          </Tooltip>
         </div>
       </div>
     </div>

@@ -3,7 +3,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { Menu, MenuItem, PredefinedMenuItem } from "@tauri-apps/api/menu";
 import { useNotes } from "../../context/NotesContext";
 import {
-  ListItem,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -12,7 +11,9 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-} from "../ui";
+} from "@/components/shadcn-ui/alert-dialog";
+import { Pin } from "lucide-react";
+import { cn } from "../../lib/utils";
 import { cleanTitle } from "../../lib/utils";
 import * as notesService from "../../services/notes";
 import type { Settings } from "../../types/note";
@@ -25,7 +26,7 @@ function formatDate(timestamp: number): string {
   const startOfToday = new Date(
     now.getFullYear(),
     now.getMonth(),
-    now.getDate()
+    now.getDate(),
   );
   const startOfYesterday = new Date(startOfToday.getTime() - 86400000);
 
@@ -86,24 +87,61 @@ const NoteItem = memo(function NoteItem({
   const handleClick = useCallback(() => onSelect(id), [onSelect, id]);
   const handleContextMenu = useCallback(
     (e: React.MouseEvent) => onContextMenu(e, id),
-    [onContextMenu, id]
+    [onContextMenu, id],
   );
 
-  const folder = id.includes('/') ? id.substring(0, id.lastIndexOf('/')) : null;
+  const folder = id.includes("/") ? id.substring(0, id.lastIndexOf("/")) : null;
   const displayPreview = folder
-    ? preview ? `${folder}/ · ${preview}` : `${folder}/`
+    ? preview
+      ? `${folder}/ · ${preview}`
+      : `${folder}/`
     : preview;
 
   return (
-    <ListItem
-      title={cleanTitle(title)}
-      subtitle={displayPreview}
-      meta={formatDate(modified)}
-      isSelected={isSelected}
-      isPinned={isPinned}
+    <div
       onClick={handleClick}
       onContextMenu={handleContextMenu}
-    />
+      role="button"
+      tabIndex={-1}
+      className={cn(
+        "w-full text-left px-2.5 py-2 transition-colors cursor-pointer select-none rounded-md group",
+        "focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
+        isSelected
+          ? "bg-muted text-foreground"
+          : "text-muted-foreground hover:bg-muted hover:text-foreground",
+      )}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          {isPinned && (
+            <Pin className="w-3.5 h-3.5 stroke-[1.6] fill-current text-muted-foreground shrink-0" />
+          )}
+          <span
+            className={cn(
+              "text-sm font-medium truncate",
+              isSelected
+                ? "text-foreground"
+                : "text-foreground/90 group-hover:text-foreground",
+            )}
+          >
+            {cleanTitle(title)}
+          </span>
+        </div>
+        <div className="text-[10px] whitespace-nowrap text-muted-foreground/60 tabular-nums">
+          {formatDate(modified)}
+        </div>
+      </div>
+      <p
+        className={cn(
+          "text-xs line-clamp-1 mt-0.5 transition-opacity",
+          isSelected
+            ? "text-muted-foreground"
+            : "text-muted-foreground/60 group-hover:text-muted-foreground/80",
+        )}
+      >
+        {displayPreview || "\u00A0"}
+      </p>
+    </div>
   );
 });
 
@@ -139,7 +177,7 @@ export function NoteList() {
   // Calculate pinned IDs set for efficient lookup
   const pinnedIds = useMemo(
     () => new Set(settings?.pinnedNoteIds || []),
-    [settings]
+    [settings],
   );
 
   const handleDeleteConfirm = useCallback(async () => {
@@ -205,7 +243,7 @@ export function NoteList() {
 
       await menu.popup();
     },
-    [pinnedIds, pinNote, unpinNote, duplicateNote]
+    [pinnedIds, pinNote, unpinNote, duplicateNote],
   );
 
   // Memoize display items to prevent recalculation on every render
@@ -234,7 +272,7 @@ export function NoteList() {
 
   if (isLoading && notes.length === 0) {
     return (
-      <div className="p-4 text-center text-text-muted select-none">
+      <div className="p-4 text-center text-muted-foreground select-none text-xs">
         Loading...
       </div>
     );
@@ -242,7 +280,7 @@ export function NoteList() {
 
   if (searchQuery.trim() && displayItems.length === 0) {
     return (
-      <div className="p-4 text-center text-sm text-text-muted select-none">
+      <div className="p-4 text-center text-xs text-muted-foreground select-none">
         No results found
       </div>
     );
@@ -250,7 +288,7 @@ export function NoteList() {
 
   if (displayItems.length === 0) {
     return (
-      <div className="p-4 text-center text-sm text-text-muted select-none">
+      <div className="p-4 text-center text-xs text-muted-foreground select-none">
         No notes yet
       </div>
     );

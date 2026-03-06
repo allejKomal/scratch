@@ -27,6 +27,17 @@ pub struct NoteMetadata {
     pub modified: i64,
 }
 
+// Folder metadata for categorized display
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderMetaData {
+    pub id: String,
+    pub title: String,
+    pub count: usize,
+    pub modified: i64,
+    pub notes: Vec<NoteMetadata>,
+}
+
 // Full note content
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Note {
@@ -894,6 +905,50 @@ async fn list_notes(state: State<'_, AppState>) -> Result<Vec<NoteMetadata>, Str
 }
 
 #[tauri::command]
+async fn list_folders(state: State<'_, AppState>) -> Result<Vec<FolderMetaData>, String> {
+    let notes = list_notes(state).await?;
+    let mut folders_map: HashMap<String, FolderMetaData> = HashMap::new();
+
+    for note in notes {
+        let parent = Path::new(&note.id).parent();
+        let (folder_id, folder_title) = match parent {
+            Some(p) if p.as_os_str() != "" => {
+                let id = p.to_string_lossy().to_string();
+                let id = id.replace('\\', "/"); // In case Path::new uses backslashes on Windows
+                let title = p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or(id.clone());
+                (id, title)
+            }
+            _ => ("notes".to_string(), "Notes".to_string()),
+        };
+
+        let folder = folders_map
+            .entry(folder_id.clone())
+            .or_insert_with(|| FolderMetaData {
+                id: folder_id.clone(),
+                title: folder_title,
+                count: 0,
+                modified: 0,
+                notes: Vec::new(),
+            });
+
+        folder.count += 1;
+        if note.modified > folder.modified {
+            folder.modified = note.modified;
+        }
+        folder.notes.push(note);
+    }
+
+    let mut result: Vec<FolderMetaData> = folders_map.into_values().collect();
+    // Sort folders by latest modified note
+    result.sort_by(|a, b| b.modified.cmp(&a.modified));
+
+    Ok(result)
+}
+
+#[tauri::command]
 async fn read_note(id: String, state: State<'_, AppState>) -> Result<Note, String> {
     let folder = {
         let app_config = state.app_config.read().expect("app_config read lock");
@@ -1171,6 +1226,141 @@ async fn create_note(state: State<'_, AppState>) -> Result<Note, String> {
         path: file_path.to_string_lossy().into_owned(),
         modified,
     })
+}
+
+#[tauri::command]
+async fn create_note_in_folder(folder_id: String, state: State<'_, AppState>) -> Result<Note, String> {
+    let base = {
+        let app_config = state.app_config.read().expect("app_config read lock");
+        app_config
+            .notes_folder
+            .clone()
+            .ok_or("Notes folder not set")?
+    };
+    let folder_path = PathBuf::from(&base);
+    
+    // Normalize folder_id: if it's "notes" top-level, we use empty prefix
+    let prefix = if folder_id == "notes" { "" } else { &folder_id };
+
+    // Get template
+    let template = {
+        let settings = state.settings.read().expect("settings read lock");
+        settings
+            .default_note_name
+            .clone()
+            .unwrap_or_else(|| "Untitled".to_string())
+    };
+
+    let expanded = expand_note_name_template(&template);
+    let sanitized = sanitize_filename(&expanded);
+
+    let has_counter = template.contains("{counter}");
+    let base_name = if has_counter {
+        sanitized.replace("{counter}", "1")
+    } else {
+        sanitized.clone()
+    };
+
+    let mut final_leaf = base_name.clone();
+    let mut counter = if has_counter { 2 } else { 1 };
+
+    // Ensure uniqueness within the target folder
+    loop {
+        let id = if prefix.is_empty() {
+            final_leaf.clone()
+        } else {
+            format!("{}/{}", prefix, final_leaf)
+        };
+
+        let file_path = abs_path_from_id(&folder_path, &id)?;
+        if !file_path.exists() {
+            break;
+        }
+
+        if has_counter {
+            final_leaf = sanitized.replace("{counter}", &counter.to_string());
+        } else {
+            final_leaf = format!("{}-{}", base_name, counter);
+        }
+        counter += 1;
+    }
+
+    let final_id = if prefix.is_empty() {
+        final_leaf
+    } else {
+        format!("{}/{}", prefix, final_leaf)
+    };
+
+    let display_title = extract_title_from_id(&final_id);
+    let content = format!("# {}\n\n", display_title);
+    let file_path = abs_path_from_id(&folder_path, &final_id)?;
+
+    if let Some(parent) = file_path.parent() {
+        fs::create_dir_all(parent)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+
+    fs::write(&file_path, &content)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let modified = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+
+    // Update search index
+    {
+        let index = state.search_index.lock().expect("search index mutex");
+        if let Some(ref search_index) = *index {
+            let _ = search_index.index_note(&final_id, &display_title, &content, modified);
+        }
+    }
+
+    Ok(Note {
+        id: final_id,
+        title: display_title,
+        content,
+        path: file_path.to_string_lossy().into_owned(),
+        modified,
+    })
+}
+
+#[tauri::command]
+async fn create_folder(path: String, state: State<'_, AppState>) -> Result<(), String> {
+    let base = {
+        let app_config = state.app_config.read().expect("app_config read lock");
+        app_config.notes_folder.clone().ok_or("Notes folder not set")?
+    };
+    let folder_path = PathBuf::from(&base).join(&path);
+    std::fs::create_dir_all(&folder_path).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+async fn delete_folder(path: String, state: State<'_, AppState>) -> Result<(), String> {
+    let base = {
+        let app_config = state.app_config.read().expect("app_config read lock");
+        app_config.notes_folder.clone().ok_or("Notes folder not set")?
+    };
+    let folder_path = PathBuf::from(&base).join(&path);
+    if folder_path.exists() {
+        std::fs::remove_dir_all(&folder_path).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn rename_folder(old_path: String, new_path: String, state: State<'_, AppState>) -> Result<(), String> {
+    let base = {
+        let app_config = state.app_config.read().expect("app_config read lock");
+        app_config.notes_folder.clone().ok_or("Notes folder not set")?
+    };
+    let old = PathBuf::from(&base).join(&old_path);
+    let new = PathBuf::from(&base).join(&new_path);
+    std::fs::rename(old, new).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -2913,10 +3103,15 @@ pub fn run() {
             get_notes_folder,
             set_notes_folder,
             list_notes,
+            list_folders,
             read_note,
             save_note,
             delete_note,
             create_note,
+            create_note_in_folder,
+            create_folder,
+            delete_folder,
+            rename_folder,
             get_settings,
             update_settings,
             preview_note_name,
